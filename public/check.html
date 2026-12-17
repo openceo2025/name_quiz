@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>素材チェック</title>
+<style>
+  :root { --bg: #0a0f1f; --card: #151d3a; --line: #2a3668; --text: #eef2ff; --dim: #9aa6d1; --ok: #2fd98a; --ng: #ff4d6d; --warn: #ffb648; --accent: #4fd8ff; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font-family: "Yu Gothic UI", "Yu Gothic", Meiryo, sans-serif; padding: 24px 32px 60px; }
+  h1 { margin: 0 0 6px; font-size: 26px; }
+  .lead { color: var(--dim); margin: 0 0 18px; font-size: 14px; line-height: 1.8; }
+  .lead code, .how code { background: #1c2650; padding: 1px 6px; border-radius: 5px; color: var(--text); }
+  button { font: 700 14px inherit; font-family: inherit; color: #062033; background: var(--accent); border: 0; border-radius: 8px; padding: 8px 16px; cursor: pointer; }
+  .how { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 18px; font-size: 13px; color: var(--dim); line-height: 1.9; margin-bottom: 20px; }
+  .how pre { margin: 6px 0; color: var(--text); font: 13px Consolas, monospace; }
+  .set { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; margin-bottom: 22px; }
+  .set h2 { margin: 0 0 4px; font-size: 20px; display: flex; gap: 10px; align-items: center; }
+  .badge { font-size: 12px; padding: 2px 10px; border-radius: 999px; }
+  .badge.ok { background: var(--ok); color: #03251a; }
+  .badge.ng { background: var(--ng); color: #fff; }
+  .meta { color: var(--dim); font-size: 13px; margin-bottom: 10px; }
+  .msgs { margin: 8px 0 12px; padding-left: 20px; font-size: 13px; line-height: 1.7; }
+  .msgs .e { color: var(--ng); }
+  .msgs .w { color: var(--warn); }
+  .wrap { overflow: auto; }
+  table { border-collapse: collapse; font-size: 14px; }
+  th, td { border: 1px solid var(--line); padding: 6px 8px; vertical-align: middle; text-align: center; }
+  th { background: #1c2650; position: sticky; top: 0; }
+  th small { display: block; color: var(--dim); font-weight: 400; font-size: 11px; }
+  td.item { font-weight: 800; text-align: left; white-space: nowrap; }
+  td.miss { background: rgba(255, 77, 109, .18); color: var(--ng); font-size: 12px; }
+  td.t { white-space: nowrap; }
+  .thumbs { display: flex; gap: 4px; justify-content: center; }
+  .thumbs img { width: 72px; height: 72px; object-fit: contain; background: #f4f6fb; border-radius: 6px; }
+  .cnt { font-size: 11px; color: var(--dim); }
+  .dupe { color: var(--warn); }
+</style>
+</head>
+<body>
+<h1>素材チェック</h1>
+<p class="lead">
+  <code>sets</code> フォルダの中身を一覧します。赤いマスはその素材がないところです（そのアイテムはその組み合わせで出題されないだけで、遊ぶことはできます）。<br>
+  画像を追加・差し替えたら「再スキャン」を押してください。ゲーム中のルームには影響しません。
+</p>
+<p><button id="rescan">再スキャン</button> <span id="status" class="meta"></span></p>
+<div class="how">
+  <b style="color:var(--text)">素材の置き方</b>
+<pre>sets/
+  動物/                ← 問題セット（フォルダ名がセット名）
+    文字.csv           ← 1行=1アイテム、1列=1文字グループ（1列目がアイテム名）
+    set.json           ← 任意 {"title": "表示名", "description": "説明"}
+    実写/              ← 画像グループ（フォルダ名がグループ名）
+      キリン.jpg       ← ファイル名 = アイテム名（文字.csv の1列目と同じ）
+      キリン_2.jpg     ← 同じアイテムの別の画像（_2, -2, (2) など）。出題時にランダムで1枚</pre>
+  出題は必ず「文字 → 画像」か「画像 → 文字」の組み合わせです。文字.csv は Excel で編集して「CSV UTF-8」でも普通の「CSV」でも保存できます。
+</div>
+<div id="list"></div>
+<script>
+(function () {
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function load(rescan) {
+    document.getElementById('status').textContent = '読み込み中…';
+    fetch('/api/sets' + (rescan ? '?rescan=1' : ''), { cache: 'no-store' }).then(function (r) { return r.json(); }).then(render)
+      .catch(function (e) { document.getElementById('status').textContent = '読み込めませんでした: ' + e; });
+  }
+  function render(d) {
+    document.getElementById('status').textContent = d.sets.length + ' セット（' + new Date().toLocaleTimeString() + '）';
+    document.getElementById('list').innerHTML = d.sets.map(function (s) {
+      var dup = {};
+      s.textGroups.forEach(function (g) {
+        var seen = {};
+        Object.keys(s.text[g]).forEach(function (it) { var v = s.text[g][it]; seen[v] = (seen[v] || 0) + 1; });
+        dup[g] = seen;
+      });
+      var head = '<tr><th>アイテム</th>' + s.textGroups.map(function (g) { return '<th>' + esc(g) + '<small>文字</small></th>'; }).join('') +
+        s.imageGroups.map(function (g) { return '<th>' + esc(g) + '<small>画像</small></th>'; }).join('') + '</tr>';
+      var rows = s.items.map(function (it) {
+        var tds = s.textGroups.map(function (g) {
+          var v = s.text[g][it];
+          if (v == null) return '<td class="miss">なし</td>';
+          var many = dup[g][v] > 1;
+          return '<td class="t' + (many ? ' dupe' : '') + '" title="' + (many ? '同じ値のアイテムが複数（どれも正解扱い）' : '') + '">' + esc(v) + '</td>';
+        }).join('') + s.imageGroups.map(function (g) {
+          var urls = s.images[g][it];
+          if (!urls || !urls.length) return '<td class="miss">なし</td>';
+          return '<td><div class="thumbs">' + urls.slice(0, 3).map(function (u) { return '<img loading="lazy" src="' + u + '">'; }).join('') +
+            '</div>' + (urls.length > 1 ? '<div class="cnt">' + urls.length + '枚</div>' : '') + '</td>';
+        }).join('');
+        return '<tr><td class="item">' + esc(it) + '</td>' + tds + '</tr>';
+      }).join('');
+      var msgs = s.errors.map(function (m) { return '<li class="e">' + esc(m) + '</li>'; }).join('') +
+        s.warnings.map(function (m) { return '<li class="w">' + esc(m) + '</li>'; }).join('');
+      return '<div class="set"><h2>' + esc(s.title) + ' <span class="badge ' + (s.playable ? 'ok">遊べます' : 'ng">遊べません') + '</span></h2>' +
+        '<div class="meta">フォルダ: sets/' + esc(s.id) + ' ／ アイテム ' + s.items.length + '個' + (s.description ? ' ／ ' + esc(s.description) : '') + '</div>' +
+        (msgs ? '<ul class="msgs">' + msgs + '</ul>' : '') +
+        '<div class="wrap"><table>' + head + rows + '</table></div></div>';
+    }).join('') || '<p>sets フォルダに問題セットがありません。</p>';
+  }
+  document.getElementById('rescan').onclick = function () { load(true); };
+  load(false);
+})();
+</script>
+</body>
+</html>
