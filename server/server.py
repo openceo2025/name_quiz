@@ -119,6 +119,7 @@ class Game:
         self.qi = -1
         self.stage = 'loading'      # loading / intro / question / reveal / final
         self.sent_at = 0.0
+        self.review_answers = {}    # pid -> {finished question index: (opt, rt, late, pts)}; game lifetime only
         self.answers = {}           # pid -> dict
         self.participants = set()
         self.ready = set()
@@ -227,6 +228,7 @@ class Hub:
             return
         if p.room.phase == 'final' and 'final' in g.last:
             p.send(dict(g.last['final'], stage=g.final_stage, instant=True))
+            self.send_review(p, g)
             return
         if 'load' in g.last:
             p.send(g.last['load'])
@@ -515,6 +517,7 @@ class Hub:
                     pl.score += pts
                     pl.correct += 1
                     pl.rt_sum += a['rt']
+            g.review_answers.setdefault(pid, {})[qi] = (r['opt'], r['rt'], r.get('late', False), r['pts'])
             results.append(r)
         results.sort(key=lambda r: (r['rank'] is None, r['rank'] or 0, r['opt'] is None, r['rt'] or 0))
         return {'t': 'reveal', 'qi': qi, 'total': len(g.questions), 'bonus': q['bonus'],
@@ -548,6 +551,21 @@ class Hub:
         room.task = None
         self.push_room(room)
         room.bcast(g.last['final'])
+        for pl in room.connected():
+            self.send_review(pl, g)
+
+    @staticmethod
+    def send_review(player, g):
+        # Never send solutions during play, other players' answers, or a future deck.
+        if g.stage != 'final':
+            return
+        answers = g.review_answers.get(player.pid, {})
+        cards = []
+        for qi, q in enumerate(g.questions):
+            opt, rt, late, pts = answers.get(qi, (None, None, False, 0))
+            cards.append({k: q[k] for k in ('prompt', 'choiceGroup', 'options', 'correct', 'labels', 'promptLabel', 'bonus')})
+            cards[-1].update(pick=opt, rt=rt, late=late, pts=pts)
+        player.send({'t': 'review', 'gid': g.gid, 'setTitle': g.cs.title, 'cards': cards})
 
 
 # ====================================================================== http

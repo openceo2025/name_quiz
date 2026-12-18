@@ -7,6 +7,25 @@
 
   var $ = function (id) { return document.getElementById(id); };
   var LIMIT_DEFAULT = 10000;
+  var offline = window.HMPocket || null;
+  var pocketMemory = {};
+  var resultMarks = [];
+  var review = window.HMReview;
+  function ribbon(n, current) {
+    var el = $('round-ribbon');
+    el.innerHTML = '';
+    for (var i = 0; i < n; i++) {
+      var slot = document.createElement('i');
+      slot.className = resultMarks[i] || (i === current ? 'now' : '');
+      slot.title = '第' + (i + 1) + '問';
+      el.appendChild(slot);
+    }
+    el.setAttribute('aria-label', '全' + n + '問・第' + Math.max(1,current+1) + '問');
+  }
+  function receipt(text, state) {
+    $('receipt').className = 'receipt ' + (state || '');
+    $('receipt').textContent = text;
+  }
 
   // ------------------------------------------------------------ 状態
   var S = {
@@ -22,12 +41,14 @@
   var screen = 'scr-top';
 
   function store(k, v) {
+    if (offline) return v === undefined ? pocketMemory[k] : (pocketMemory[k] = v);
     try {
       if (v === undefined) return localStorage.getItem(k);
       localStorage.setItem(k, v);
     } catch (e) { return null; }
   }
   function sess(k, v) {
+    if (offline) return v === undefined ? pocketMemory[k] : (pocketMemory[k] = v);
     try {
       if (v === undefined) return sessionStorage.getItem(k);
       if (v === null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, v);
@@ -45,6 +66,12 @@
     });
     screen = id;
   }
+  function setStandings(open) {
+    var b=$('toggle-standings');
+    document.querySelector('.side').classList.toggle('expanded',open);
+    b.setAttribute('aria-expanded',String(open));b.textContent=open?'成績を閉じる ▴':'みんなの成績 ▾';
+  }
+  $('toggle-standings').onclick=function(){setStandings(this.getAttribute('aria-expanded')!=='true');};
   var toastTO = null;
   function toast(msg) {
     var t = $('toast');
@@ -98,11 +125,12 @@
       [523, 523, 523, 698].forEach(function (f, i) { tone(f, i === 3 ? 0.6 : 0.12, 'square', 0.07, i * 0.14); });
     },
   };
-  function updateMute() { $('btn-mute').style.opacity = muted ? 0.35 : 1; }
+  function updateMute() { $('btn-mute').setAttribute('aria-pressed', String(!muted)); $('btn-mute').setAttribute('aria-label', muted?'効果音をオン':'効果音をオフ'); $('btn-mute').textContent=muted?'♪×':'♪'; }
 
   // ------------------------------------------------------------ 通信
   var ws = null, retry = 0, connTO = null;
   function connect() {
+    if (offline) { offline.open(function (m) { if (handlers[m.t]) handlers[m.t](m); }); return; }
     ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
     ws.onopen = function () {
       retry = 0;
@@ -123,6 +151,7 @@
     };
   }
   function send(m) {
+    if (offline) return offline.send(m);
     if (ws && ws.readyState === 1) { ws.send(JSON.stringify(m)); return true; }
     return false;
   }
@@ -139,11 +168,12 @@
       S.pid = m.pid; S.token = m.token;
       sess('hm_pid', m.pid); sess('hm_token', m.token);
       S.sets = m.sets; S.lan = m.lan || [];
-      if (!m.room) { S.room = null; G = null; show('scr-top'); }
+      if (!m.room) { review.clear(); S.room = null; G = null; show('scr-top'); }
     },
     sets: function (m) { S.sets = m.sets; if (screen === 'scr-lobby') renderLobby(); },
     error: function (m) { toast(m.msg); },
-    left: function () { S.room = null; G = null; setUrlRoom(null); show('scr-top'); },
+    review: function (m) { review.receive(m); },
+    left: function () { review.clear(); S.room = null; G = null; setUrlRoom(null); show('scr-top'); },
     room: onRoom,
     lb: function (m) { S.lb = m; renderLb(); },
     load: onLoad,
@@ -185,6 +215,7 @@
   if (urlRoom) setTimeout(function () { (myName() ? $('btn-join') : $('in-name')).focus(); }, 50);
 
   function setUrlRoom(code) {
+    if (offline) return;
     var u = new URL(location.href);
     if (code) u.searchParams.set('room', code); else u.searchParams.delete('room');
     history.replaceState(null, '', u.pathname + u.search);
@@ -305,7 +336,7 @@
       img = new Image();
       img.decoding = 'async';
       img.draggable = false;
-      img.src = url;
+      img.src = offline ? offline.image(url) : url;
       imgCache.set(url, img);
     }
     return img;
@@ -317,6 +348,7 @@
       if (G.loaded) send({ t: 'ready', gid: m.gid });
       return;
     }
+    review.clear(); resultMarks = []; ribbon(m.total, 0);
     G = { gid: m.gid, total: m.total, multi: m.multi, loaded: false, q: null, qi: -1,
           shownAt: null, locked: true, mine: null, answered: {}, timerRAF: 0, lastTick: 0, results: null };
     $('hud-qt').textContent = m.total;
@@ -361,6 +393,7 @@
     if (!G) return;
     show('scr-game');
     clearStage();
+    setStandings(false);
     $('side-foot').classList.add('hidden');
     $('side-title').textContent = 'プレイヤー';
     G.answered = {};
@@ -398,6 +431,8 @@
     $('hud-qn').textContent = m.qi + 1;
     $('hud-bonus').classList.toggle('hidden', !m.bonus);
 
+    ribbon(m.total, m.qi);
+    receipt('早押し受付中 · ひとつ選ぼう');
     // 提示
     var pb = $('prompt-body');
     $('prompt-chip').textContent = m.prompt.group;
@@ -423,6 +458,7 @@
       b.innerHTML = '<kbd class="key">' + (i + 1) + '</kbd>';
       if (o.img) b.appendChild(getImg(o.img));
       else b.appendChild(document.createTextNode(o.text));
+      b.setAttribute('aria-label', (i + 1) + '番 ' + (o.text || '画像の選択肢'));
       ch.appendChild(b);
     });
     renderSide();
@@ -431,12 +467,13 @@
       G.mine = m.yours.opt;
       lockChoices();
       markChoice(m.yours.opt, m.yours.correct ? 'good' : 'bad');
+      receipt(m.yours.correct ? '正解 · 締め切りを待っています' : '回答済み · 締め切りを待っています');
     }
     // 表示フレームを捉えてから計測開始
     // 通常は次の描画フレームで開始。タブが裏にあって rAF が止まっていても 100ms で開始する
     var begun = false;
     function begin() {
-      if (begun || !G || G.q !== m) return;
+      if (begun || !G || G.q !== m || G.results) return;
       begun = true;
       G.shownAt = performance.now() - (m.elapsed || 0);
       if (!m.elapsed) sfx.go();
@@ -455,18 +492,43 @@
     if (!(ts > 0) || ts > performance.now() + 5) ts = performance.now();
     var rt = Math.max(0, ts - G.shownAt);
     if (rt > G.limit) return;
+    if (!send({ t: 'answer', qi: G.qi, opt: opt, rt: Math.round(rt * 10) / 10 })) { receipt('接続を待っています。復帰後にもう一度押してください。', 'miss'); return; }
     G.mine = opt;
     lockChoices();
     markChoice(opt, 'picked');
-    send({ t: 'answer', qi: G.qi, opt: opt, rt: Math.round(rt * 10) / 10 });
+    receipt('回答を送信中…');
   }
+  // Mouse keeps the native buzzer's press timing; touch/pen confirms on
+  // release on the original button, timed at first contact, never on a scroll.
+  var pointer = null;
+  var pressedStyle = function(b, yes) { if (b) b.classList.toggle('pressed',yes); };
+  function dropContact() { if (pointer) pressedStyle(pointer.b,false); pointer=null; }
   $('choices').addEventListener('pointerdown', function (e) {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || !e.isPrimary) return;
+    var b = e.target.closest('.choice'); if (!b) return;
+    audio();
+    if (e.pointerType === 'mouse') { pick(b.dataset.opt, e.timeStamp); return; }
+    dropContact(); pressedStyle(b,true);
+    pointer = { id:e.pointerId, q:G && G.q, b:b, t:e.timeStamp, x:e.clientX, y:e.clientY };
+  });
+  $('choices').addEventListener('pointermove', function (e) {
+    if (pointer && e.pointerId === pointer.id &&
+        Math.hypot(e.clientX-pointer.x, e.clientY-pointer.y) > 16) dropContact();
+  });
+  $('choices').addEventListener('pointercancel', dropContact);
+  $('choices').addEventListener('pointerup', function (e) {
+    var p = pointer; if (!p || p.id !== e.pointerId) return;
+    dropContact();
+    var hit = document.elementFromPoint(e.clientX,e.clientY);
+    if (hit && p.b.contains(hit) && G && G.q === p.q) pick(p.b.dataset.opt,p.t);
+  });
+  $('choices').addEventListener('click', function (e) {
     var b = e.target.closest('.choice');
-    if (b) { audio(); pick(b.dataset.opt, e.timeStamp); }
+    if (b && e.detail === 0) { audio(); pick(b.dataset.opt, performance.now()); }
   });
   document.addEventListener('keydown', function (e) {
-    if (e.repeat || e.target.tagName === 'INPUT') return;
+    if (e.repeat || e.isComposing || $('replay').open || e.target.tagName === 'INPUT') return;
+    if (e.key === 'Enter' && e.target.closest('button:not(.choice)') && e.target.offsetParent) return;
     if (screen === 'scr-game' && G && G.q && /^[1-4]$/.test(e.key)) {
       var o = G.q.options[+e.key - 1];
       if (o) { audio(); pick(o.id, e.timeStamp); }
@@ -493,6 +555,7 @@
     if (el) el.classList.remove('picked');
     if (m.correct) { markChoice(m.opt, 'good'); judge('正解！', 'ok'); sfx.ok(); }
     else { markChoice(m.opt, 'bad'); judge(m.late ? '時間切れ' : 'お手つき', 'ng'); sfx.ng(); }
+    receipt((m.correct ? '正解' : m.late ? '時間切れ' : 'お手つき') + ' · 全員の回答を待っています', m.correct ? 'hit' : 'miss');
     G.answered[S.pid] = m.correct;
     renderSide();
   }
@@ -540,6 +603,18 @@
     if (S.room) S.room.players.forEach(function (p) { if (p.pid in sc) p.score = sc[p.pid]; });
     sfx.reveal();
     var q = G.q;
+    var mine = m.results.find(function (r) { return r.pid === S.pid; });
+    if (mine) {
+      G.mine = mine.opt;
+      resultMarks[m.qi] = mine.correct ? 'hit' : mine.opt ? 'miss' : 'pass';
+      ribbon(m.total,m.qi);
+      var answerNames = m.correct.map(function (id) {
+        var o = q && q.options.find(function (o) { return o.id === id; });
+        return (m.labels && m.labels[id]) || (o && o.text) || '';
+      }).filter(Boolean).join(' / ');
+      receipt(mine.correct ? '✓ 正解　+' + mine.pts + '点 · ' + sec(mine.rt) :
+        (mine.late ? '時間切れ' : mine.opt ? 'お手つき' : '無回答') + '　正解：' + answerNames, mine.correct ? 'hit' : 'miss');
+    }
     var byOpt = {};
     m.results.forEach(function (r) { if (r.opt) (byOpt[r.opt] = byOpt[r.opt] || []).push(r); });
     Array.prototype.forEach.call($('choices').children, function (b) {
@@ -563,7 +638,7 @@
     renderSide();
     var me = m.standings.filter(function (s) { return s.pid === S.pid; })[0];
     if (me) $('hud-score').textContent = me.score;
-    if (me) setHudRank(1 + m.standings.filter(function (s) { return s.score > me.score; }).length, m.standings.length);
+    if (me) setHudRank(m.standings.indexOf(me) + 1, m.standings.length);
     // 次へ
     $('btn-next').innerHTML = (m.last ? '結果発表へ' : '次の問題へ') + ' <kbd>Enter</kbd>';
     $('side-foot').classList.remove('hidden');
@@ -798,5 +873,12 @@
   }
 
   document.addEventListener('pointerdown', function () { audio(); }, { once: true });
+  if (offline) {
+    document.body.classList.add('pocket');
+    $('in-name').value = 'ゲスト';
+    document.querySelector('.tagline').textContent = 'オフライン試遊版 · どうぶつとくだものの早押し';
+    $('btn-solo').textContent = 'ひとりでスタート';
+    $('lobby-solo-title').innerHTML = 'ポケットマッチ<small>記録はLANランキングに送りません</small>';
+  }
   connect();
 })();

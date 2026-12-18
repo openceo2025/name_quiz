@@ -13,11 +13,12 @@
 
 <!-- ============================== トップ -->
 <section id="scr-top" class="screen">
-  <div class="top-wrap">
+  <div class="top-wrap"><div class="brand-stamp"><i></i> QUIZ CIRCUIT <span>/</span> READY ROOM</div>
     <h1 class="logo"><span>HAYAOSHI</span><b>MATCH</b></h1>
-    <p class="tagline">文字と画像の早押し対戦クイズ</p>
+    <p class="tagline">文字と画像をつなぐ、10問の早押し。</p>
 
     <div class="card top-card">
+      <div class="match-spec"><span>10 <small>問</small></span><span>10 <small>秒 / 問</small></span><span>1 <small>回答 / 問</small></span></div>
       <label class="field">
         <span>ニックネーム</span>
         <input id="in-name" maxlength="12" autocomplete="off" placeholder="例: たろう">
@@ -27,7 +28,7 @@
         <button id="btn-solo" class="btn big">ひとりで遊ぶ</button>
       </div>
       <div class="join-row">
-        <input id="in-code" maxlength="4" autocomplete="off" placeholder="ルームコード" spellcheck="false">
+        <input id="in-code" maxlength="4" autocomplete="off" aria-label="4文字のルームコード" placeholder="ルームコード" spellcheck="false">
         <button id="btn-join" class="btn accent">参加する</button>
       </div>
     </div>
@@ -47,6 +48,7 @@
       <div><code id="lobby-url"></code><button id="btn-copy" class="btn small">コピー</button></div>
     </div>
     <div class="solo-title hidden" id="lobby-solo-title">ひとりで遊ぶ<small>ハイスコアを狙おう</small></div>
+    <button class="btn review-open hidden">前のゲームの復習</button>
     <button id="btn-leave" class="btn ghost">退出</button>
   </header>
 
@@ -66,7 +68,7 @@
       </div>
     </div>
 
-    <div class="card">
+    <div class="card pack-card">
       <h2>問題セット <button id="btn-rescan" class="btn small ghost host-only" title="sets フォルダを読み直す">素材を再読み込み</button></h2>
       <div id="lobby-sets" class="sets"></div>
       <div class="start-row">
@@ -75,7 +77,7 @@
       </div>
     </div>
 
-    <div class="card">
+    <div class="card ranking-card">
       <h2>ランキング <small id="lb-set-title"></small></h2>
       <div class="tabs" id="lb-tabs">
         <button data-mode="solo" class="tab on">ソロ</button>
@@ -94,10 +96,11 @@
     <div class="hud-timer"><div class="bar"><i id="timer-bar"></i></div><b id="timer-num">10.0</b></div>
     <div class="hud-rank multi-only" id="hud-rank-box"><small>いまの順位</small><b id="hud-rank">-</b><span id="hud-rank-n"></span></div>
     <div class="hud-score"><small>SCORE</small><b id="hud-score">0</b></div>
-    <button id="btn-mute" class="btn small ghost" title="効果音">♪</button>
+    <button aria-label="効果音" id="btn-mute" class="btn small ghost" title="効果音">♪</button>
     <button id="btn-abort" class="btn small ghost host-only" title="ゲームを中断してロビーへ">中断</button>
   </header>
 
+  <div class="round-ribbon" id="round-ribbon" aria-label="問題の進み具合"></div>
   <main class="stage">
     <div class="play">
       <div class="prompt" id="prompt">
@@ -107,9 +110,11 @@
       </div>
       <div class="ask" id="ask"></div>
       <div class="choices" id="choices"></div>
+      <div class="receipt" id="receipt" role="status" aria-live="polite">答えをひとつ選ぼう</div>
     </div>
     <aside class="side">
       <h3 id="side-title">プレイヤー</h3>
+      <button id="toggle-standings" type="button" class="btn ghost small" aria-controls="side-players" aria-expanded="false">みんなの成績 ▾</button>
       <ul id="side-players" class="splist"></ul>
       <div class="side-foot hidden" id="side-foot">
         <div class="auto"><i id="rv-auto"></i></div>
@@ -142,11 +147,18 @@
     <ol class="hs" id="final-lb"></ol>
   </div>
   <div class="final-foot">
+    <button class="btn review-open hidden">自分の10問を復習</button>
     <button id="btn-final-next" class="btn primary big host-only hidden">次へ <kbd>Enter</kbd></button>
     <p class="wait guest-only hidden" id="final-wait">ホストが進めるのを待っています…</p>
   </div>
 </section>
 
+<dialog id="replay" aria-labelledby="review-heading">
+  <div class="replay-head"><span class="eyebrow">MATCH NOTES <b>/</b> 振り返り</span><button type="button" class="btn ghost" id="review-close">閉じる</button></div>
+  <h2 id="review-heading" tabindex="-1"></h2>
+  <div id="review-body"></div>
+</dialog>
+<script src="/review.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>
