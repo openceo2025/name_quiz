@@ -638,7 +638,7 @@
     renderSide();
     var me = m.standings.filter(function (s) { return s.pid === S.pid; })[0];
     if (me) $('hud-score').textContent = me.score;
-    if (me) setHudRank(m.standings.indexOf(me) + 1, m.standings.length);
+    if (me) setHudRank(rankIn(m.standings, S.pid), m.standings.length);
     // 次へ
     $('btn-next').innerHTML = (m.last ? '結果発表へ' : '次の問題へ') + ' <kbd>Enter</kbd>';
     $('side-foot').classList.remove('hidden');
@@ -648,6 +648,17 @@
     void bar.offsetWidth;
     bar.style.transition = 'transform ' + m.auto + 'ms linear';
     bar.style.transform = 'scaleX(0)';
+  }
+
+  // 順位はサーバーと同じ並び（得点 → 正解数 → 正解時間の合計）。3つとも同じ人どうしは同じ順位にする
+  // （全員0点のときに誰かだけ「5位」と出ないように）
+  function rankIn(standings, pid) {
+    var me = standings.filter(function (s) { return s.pid === pid; })[0];
+    if (!me) return 0;
+    return 1 + standings.filter(function (s) {
+      return s.score > me.score || (s.score === me.score && (s.correct > me.correct ||
+        (s.correct === me.correct && s.rtSum < me.rtSum)));
+    }).length;
   }
 
   // 右上の暫定順位（各問の結果が出るたびに更新）
@@ -769,7 +780,7 @@
       for (var i = top.length - 1; i >= 0; i--) {
         (function (s, rank) {
           steps.push({ delay: rank === 1 ? 2300 : (rank === top.length ? 800 : 1500), run: function (cls) {
-            stack.insertAdjacentHTML('afterbegin', plateHtml(s, rank, cls));
+            stack.insertAdjacentHTML('afterbegin', plateHtml(s, rankIn(st, s.pid), cls));
             if (!cls) {
               burst(rank);
               if (rank === 1) sfx.fanfare(); else sfx.drum();
@@ -779,11 +790,9 @@
       }
     }
     function done() {
-      var idx = -1;
-      st.forEach(function (s, i) { if (s.pid === S.pid) idx = i; });
-      if (st.length > 1 && idx >= 0) {
-        var me = st[idx];
-        mr.innerHTML = 'あなたの順位<b>' + (idx + 1) + '位</b>／ ' + st.length + '人中 ・ ' + me.score + '点（' + me.correct + '問正解）';
+      var me = st.filter(function (s) { return s.pid === S.pid; })[0];
+      if (st.length > 1 && me) {
+        mr.innerHTML = 'あなたの順位<b>' + rankIn(st, S.pid) + '位</b>／ ' + st.length + '人中 ・ ' + me.score + '点（' + me.correct + '問正解）';
         mr.classList.add('show');
       }
       finalFoot(true);
