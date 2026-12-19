@@ -25,7 +25,9 @@ def build(out):
             if original.resolve()!=original or not original.is_file():
                 raise ValueError('同梱サンプルが見つかりません: '+rel)
             raw=original.read_bytes()
-            if hashlib.sha256(raw).hexdigest()!=digest:
+            # Windows の git (core.autocrlf) は文字ファイルを CRLF で取り出すので、改行を揃えて照合する
+            check=raw.replace(b'\r\n',b'\n') if original.suffix.lower() in ('.json','.csv') else raw
+            if hashlib.sha256(check).hexdigest()!=digest:
                 raise ValueError('同梱サンプルが変更されているため、書き出しを中止します: '+rel)
             dest=safe_root/rel;dest.parent.mkdir(parents=True,exist_ok=True);dest.write_bytes(raw)
         lib=Library(str(safe_root),str(Path(work)/'thumbs'));lib.scan()
